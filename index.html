@@ -1,0 +1,157 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><title>thepocp</title><style>
+*{margin:0;padding:0;box-sizing:border-box}html,body{overflow:hidden;height:100%;touch-action:none}body{background:#000;font-family:monospace;position:fixed;width:100%}
+canvas{display:block;width:100vw;height:100vh}
+#u{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;z-index:1}
+#u::before,#u::after{content:'';display:block;width:54vmin;height:1px;background:linear-gradient(90deg,transparent,rgba(191,0,255,.55) 35%,rgba(0,229,255,.55) 65%,transparent)}
+#u::before{margin-bottom:1.6rem}#u::after{margin-top:1.6rem}
+#n{font-size:clamp(3rem,10vw,7rem);font-weight:900;letter-spacing:.18em;text-transform:uppercase;background:linear-gradient(135deg,#ff1493,#bf00ff,#00e5ff,#ff1493);background-size:300% 300%;-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;animation:g 5s ease infinite,x 9s infinite;filter:drop-shadow(0 0 22px rgba(191,0,255,.6))}
+#t{margin-top:.9rem;font-size:clamp(.72rem,2.8vw,.82rem);letter-spacing:.6em;color:rgba(255,20,147,.7);text-shadow:0 0 12px rgba(255,20,147,.55);animation:fi 2s 1.5s both;min-width:20ch;text-align:center}
+@keyframes g{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+@keyframes x{0%,89%,100%{transform:none}91%{transform:translate(-3px,1px)skewX(-3deg)}93%{transform:translate(3px,-1px)skewX(3deg)}95%{transform:translate(-2px,2px)}97%{transform:translate(2px,-1px)}}
+@keyframes fi{from{opacity:0;transform:translateY(5px)}to{opacity:1}}
+</style></head><body>
+<canvas id=c></canvas>
+<div id=u><div id=n>thepocp</div><div id=t>&nbsp;</div></div>
+<script>
+// ── Airport split-flap board ──────────────────────────────────────────────────
+(()=>{
+  const el=document.getElementById('t');
+  const MSGS=['UPLINK_ESTABLISHED','GRID_ONLINE','SIGNAL_ACQUIRED','THEPOCP.COM','SYSTEM_NOMINAL','NODE_ACTIVE'];
+  const CH='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-+=*!#%';
+  let mi=0,tids=[];
+  function clr(){tids.forEach(clearTimeout);tids=[];}
+  function show(w,done){
+    clr();
+    const n=w.length,b=Array.from({length:n},()=>CH[Math.random()*CH.length|0]);
+    let settled=0;
+    const iv=setInterval(()=>{for(let j=settled;j<n;j++)b[j]=CH[Math.random()*CH.length|0];el.textContent=b.join('');},55);
+    for(let j=0;j<n;j++)(j=>{
+      tids.push(setTimeout(()=>{
+        b[j]=w[j];settled=Math.max(settled,j+1);
+        if(j===n-1){clearInterval(iv);el.textContent=w;tids.push(setTimeout(done,3200));}
+      },160+j*72));
+    })(j);
+  }
+  function next(){show(MSGS[mi],()=>{mi=(mi+1)%MSGS.length;next();});}
+  setTimeout(next,2400);
+})();
+
+// ── WebGL raymarcher ──────────────────────────────────────────────────────────
+const C=document.getElementById('c'),g=C.getContext('webgl');
+g.getExtension('OES_standard_derivatives');
+function mk(t,s){const x=g.createShader(t);g.shaderSource(x,s);g.compileShader(x);return x;}
+const pg=g.createProgram();
+g.attachShader(pg,mk(g.VERTEX_SHADER,`attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`));
+g.attachShader(pg,mk(g.FRAGMENT_SHADER,`#extension GL_OES_standard_derivatives:enable
+precision highp float;
+uniform float T;uniform vec2 R,M;
+#define TAU 6.2831853
+#define PI  3.1415927
+#define PNK vec3(1.,.04,.52)
+#define CYN vec3(0.,.88,1.)
+#define PRP vec3(.45,.0,1.)
+void rt(inout vec2 v,float a){float c=cos(a),s=sin(a);v=vec2(c*v.x-s*v.y,s*v.x+c*v.y);}
+float dS(vec3 p,float r){return length(p)-r;}
+float dT(vec3 p,vec2 t){return length(vec2(length(p.xz)-t.x,p.y))-t.y;}
+// mat 1=chrome  2=floor  3=pink ring  4=cyan ring  5=purple ring  6=outer ring
+vec2 mp(vec3 p){
+  vec2 r=vec2(dS(p,.68),1.);
+  float bt=.04+.008*sin(T*3.8);   // ring pulse / breathe
+  vec3 a=p;rt(a.xz,T*.28);rt(a.yz,.18*sin(T*.14));
+  float d=dT(a,vec2(1.35,bt));if(d<r.x)r=vec2(d,3.);
+  vec3 b=p;rt(b.xy,T*.19+1.05);rt(b.xz,.2);
+  d=dT(b,vec2(1.35,bt));if(d<r.x)r=vec2(d,4.);
+  vec3 c=p;rt(c.xz,T*.11);rt(c.xy,.7854);
+  d=dT(c,vec2(1.75,.03));if(d<r.x)r=vec2(d,5.);
+  // Outer precessing ring
+  vec3 e=p;rt(e.xz,T*.06);rt(e.yz,T*.05+.4);
+  d=dT(e,vec2(2.3,.022));if(d<r.x)r=vec2(d,6.);
+  float fl=p.y+2.1;if(fl<r.x)r=vec2(fl,2.);
+  return r;
+}
+vec3 nr(vec3 p){vec2 e=vec2(.001,0.);return normalize(vec3(mp(p+e.xyy).x-mp(p-e.xyy).x,mp(p+e.yxy).x-mp(p-e.yxy).x,mp(p+e.yyx).x-mp(p-e.yyx).x));}
+float sh(vec3 o,vec3 d){float r=1.,t=.02;for(int i=0;i<20;i++){float h=mp(o+d*t).x;r=min(r,8.*h/t);t+=clamp(h,.015,.3);if(r<.001||t>5.)break;}return clamp(r,0.,1.);}
+float ao(vec3 p,vec3 n){float o=0.,s=1.;for(int i=0;i<5;i++){float h=.05+.15*float(i)/4.;o+=s*(h-mp(p+n*h).x);s*=.85;}return clamp(1.-3.*o,0.,1.);}
+void main(){
+  vec2 uv=(gl_FragCoord.xy-.5*R)/R.y,mo=(M-.5*R)/R.y;
+  // CRT barrel distortion
+  vec2 puv=uv;puv*=1.+dot(puv,puv)*.042;
+  float ca=T*.09+mo.x*1.4,ce=clamp(.32-mo.y*.4,.0,.6);
+  vec3 ro=3.9*vec3(cos(ca)*cos(ce),sin(ce),sin(ca)*cos(ce));
+  vec3 fw=normalize(vec3(0.,-.12,0.)-ro),ri=normalize(cross(vec3(0.,1.,0.),fw)),up=cross(fw,ri);
+  vec3 rd=normalize(puv.x*ri+puv.y*up+1.7*fw),col=vec3(0.);
+  float t=.1,id=0.;bool hit=false;
+  for(int i=0;i<80;i++){vec2 r=mp(ro+rd*t);if(r.x<.001){hit=true;id=r.y;break;}if(t>18.)break;t+=r.x;}
+  if(hit){
+    vec3 pos=ro+rd*t,n=nr(pos),ld=normalize(vec3(.7,2.,.5));
+    float di=max(dot(n,ld),0.),sp=pow(max(dot(reflect(rd,n),ld),0.),64.);
+    float sv=sh(pos+n*.002,ld),oc=ao(pos,n),fr=pow(1.-max(dot(n,-rd),0.),4.);
+    if(id<1.5){
+      // Chrome sphere — env map
+      vec3 rfl=reflect(rd,n);
+      vec3 env=mix(PRP*.4,CYN*.35,clamp(rfl.y*2.+.5,0.,1.));
+      env+=PNK*.3*exp(-abs(rfl.y)*1.4);
+      env+=vec3(1.,.5,.85)*pow(max(dot(rfl,ld),0.),10.)*.8;
+      col=env*(di*sv*.5+.38)*oc + sp*sv*vec3(.8,.6,1.)*3. + fr*(CYN*.55+PNK*.45);
+    }else if(id<2.5){
+      // Synthwave grid floor
+      vec2 gp=pos.xz,gv=abs(fract(gp-.5)-.5)/fwidth(gp);
+      float gl=pow(clamp(1.-min(gv.x,min(gv.y,1.)),0.,1.),.3);
+      float fd=exp(-.016*dot(gp,gp));
+      float pulse=.5+.5*sin(length(gp)*1.5-T*2.5);
+      vec3 lc=mix(PNK,PRP,pulse);
+      col=mix(vec3(.004,.0,.012),lc*1.1,gl*fd)*oc + lc*.03*fd;
+    }else{
+      // Neon rings — colour by id
+      vec3 nc=id<3.5?PNK:id<4.5?CYN:id<5.5?PRP:mix(PNK,CYN,.5+.5*sin(T*.4));
+      col=nc*(1.6+fr*5.)*oc + nc*.75;
+    }
+    col*=exp(-.003*t*t);
+  }else{
+    // Deep violet sky
+    col=mix(vec3(.022,.0,.055),vec3(.004,.0,.018),clamp(rd.y*2.,0.,1.));
+    // Synthwave sun — large, bold stripes
+    vec3 sunD=normalize(vec3(.22,.09,1.));
+    float sa=dot(rd,sunD);
+    float inSun=smoothstep(.84,.875,sa);
+    // Bold horizontal stripes, denser near bottom
+    float stripeY=(rd.y+.1)*11.;
+    float stripe=step(.38,fract(stripeY));
+    float vis=inSun*(stripe*.92+.08)*step(sunD.y-.2,rd.y);
+    vec3 sunCol=mix(PNK*2.1,vec3(1.,.45,.04)*2.1,clamp((rd.y+.05)*8.,0.,1.));
+    col=mix(col,sunCol,vis);
+    // Sun halo glow
+    col+=PNK*.18*smoothstep(.7,.84,sa)*step(-.05,rd.y);
+    // Stars
+    vec2 sc=vec2(atan(rd.z,rd.x),asin(clamp(rd.y,-1.,1.)))/vec2(TAU,PI)+.5;
+    col+=step(.988,fract(sin(dot(floor(sc*170.),vec2(127.1,311.7)))*43758.5))*vec3(.55,.65,1.);
+    // Layered horizon glow
+    col+=PRP*.18*exp(-abs(rd.y)*5.);
+    col+=PNK*.09*exp(-abs(rd.y)*2.5);
+  }
+  // Tonemap + gamma
+  col=pow(clamp(col/(1.+col),0.,1.),vec3(.4545));
+  // CRT scanlines
+  col*=.85+.15*(cos(gl_FragCoord.y*PI)*.5+.5);
+  // Film grain
+  col+=fract(sin(dot(gl_FragCoord.xy+T*73.1,vec2(12.9898,78.233)))*43758.5)*.045-.022;
+  col=clamp(col,0.,1.);
+  // Vignette
+  col*=1.-dot(uv,uv)*.5;
+  gl_FragColor=vec4(col,1.);
+}`));
+g.linkProgram(pg);g.useProgram(pg);
+const b=g.createBuffer();
+g.bindBuffer(g.ARRAY_BUFFER,b);
+g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),g.STATIC_DRAW);
+const ap=g.getAttribLocation(pg,'p');
+g.enableVertexAttribArray(ap);g.vertexAttribPointer(ap,2,g.FLOAT,false,0,0);
+const uT=g.getUniformLocation(pg,'T'),uR=g.getUniformLocation(pg,'R'),uM=g.getUniformLocation(pg,'M');
+let mx=innerWidth/2,my=innerHeight/2;
+addEventListener('mousemove',e=>{mx=e.clientX;my=e.clientY;});
+addEventListener('touchmove',e=>{e.preventDefault();mx=e.touches[0].clientX;my=e.touches[0].clientY;},{passive:false});
+function rz(){C.width=innerWidth;C.height=innerHeight;g.viewport(0,0,C.width,C.height);g.uniform2f(uR,C.width,C.height);}
+addEventListener('resize',rz);rz();
+const t0=performance.now();
+requestAnimationFrame(function f(ts){g.uniform1f(uT,(ts-t0)*.001);g.uniform2f(uM,mx,my);g.drawArrays(g.TRIANGLE_STRIP,0,4);requestAnimationFrame(f);});
+</script></body></html>
